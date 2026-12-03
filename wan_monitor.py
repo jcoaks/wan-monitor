@@ -111,10 +111,18 @@ TELEGRAM_BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
 TELEGRAM_CHAT_ID = os.environ["TELEGRAM_CHAT_ID"]  # e.g. "@estadointernetcasa" or a numeric chat id
 TELEGRAM_API_BASE = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}"
 
+def _env_first(*names: str) -> Optional[str]:
+    for name in names:
+        value = os.environ.get(name, "").strip()
+        if value:
+            return value
+    return None
+
+
 # Keep secrets out of the logs (see _RedactSecrets). CLAUDE_API_TOKEN is read
 # below, so look it up here directly.
 for _handler in logging.getLogger().handlers:
-    _handler.addFilter(_RedactSecrets([TELEGRAM_BOT_TOKEN, os.environ.get("CLAUDE_API_TOKEN", "").strip(), ROUTER_PASSWORD]))
+    _handler.addFilter(_RedactSecrets([TELEGRAM_BOT_TOKEN, _env_first("DEEPSEEK_API_TOKEN", "CLAUDE_API_TOKEN") or "", ROUTER_PASSWORD]))
 
 # How often we check Telegram for new /pausa /reanudar commands. Kept short
 # and independent of POLL_INTERVAL_SECONDS so a /pausa takes effect almost
@@ -157,10 +165,13 @@ PING_TIMEOUT_SECONDS = int(os.environ.get("PING_TIMEOUT_SECONDS", "2"))
 # instead — an alert is never lost or delayed for long because of the AI step
 # (and Claude is retried afterwards to edit it in, see AI_RETRY_*).
 # /estado, command replies and startup messages are always static.
-CLAUDE_API_URL = os.environ.get("CLAUDE_API_URL", "http://host.docker.internal:8787").rstrip("/")
-CLAUDE_API_TOKEN = os.environ.get("CLAUDE_API_TOKEN", "").strip() or None
+# The gateway is starr-server's deepseek-api (formerly claude-api; same /ask
+# contract). The old CLAUDE_API_* names still work as a fallback.
+CLAUDE_API_URL = (_env_first("DEEPSEEK_API_URL", "CLAUDE_API_URL") or "http://host.docker.internal:8787").rstrip("/")
+CLAUDE_API_TOKEN = _env_first("DEEPSEEK_API_TOKEN", "CLAUDE_API_TOKEN")
 AI_MESSAGES_ENABLED = os.environ.get("AI_MESSAGES_ENABLED", "true").strip().lower() not in ("0", "false", "no", "off")
-AI_MODEL = os.environ.get("AI_MODEL", "claude-opus-5-5")
+# Empty = let the gateway use its own default model (DeepSeek).
+AI_MODEL = os.environ.get("AI_MODEL", "").strip() or None
 AI_EFFORT = os.environ.get("AI_EFFORT", "low")
 AI_TIMEOUT_SECONDS = float(os.environ.get("AI_TIMEOUT_SECONDS", "12"))
 AI_MAX_TOKENS = int(os.environ.get("AI_MAX_TOKENS", "1024"))
@@ -459,7 +470,7 @@ def request_ai_text(kind: str, user_prompt: str) -> tuple[Optional[str], bool]:
             f"{CLAUDE_API_URL}/ask",
             headers={"Authorization": f"Bearer {CLAUDE_API_TOKEN}", "X-Caller": "wan-monitor"},
             json={
-                "model": AI_MODEL,
+                **({"model": AI_MODEL} if AI_MODEL else {}),
                 "effort": AI_EFFORT,
                 "max_tokens": AI_MAX_TOKENS,
                 "system": AI_SYSTEM_PROMPT,
@@ -469,12 +480,12 @@ def request_ai_text(kind: str, user_prompt: str) -> tuple[Optional[str], bool]:
             timeout=AI_TIMEOUT_SECONDS,
         )
         if resp.status_code != 200:
-            log.warning("claude-api answered %s: %s", resp.status_code, resp.text[:300])
+            log.warning("deepseek-api answered %s: %s", resp.status_code, resp.text[:300])
             # 400/401 won't fix themselves; 502/504 (warp down, timeouts) might.
             return None, resp.status_code >= 500
         result = resp.json()
     except Exception as exc:  # noqa: BLE001 - an alert must go out no matter what
-        log.warning("claude-api request failed (%s): %s", type(exc).__name__, exc)
+        log.warning("deepseek-api request failed (%s): %s", type(exc).__name__, exc)
         return None, True
 
     text = (result.get("text") or "").strip()
@@ -742,7 +753,7 @@ def main() -> None:
             CLAUDE_API_URL, AI_MODEL, AI_EFFORT, AI_TIMEOUT_SECONDS,
         )
     else:
-        log.info("AI-written alerts disabled (static alert text) — set CLAUDE_API_TOKEN to enable")
+        log.info("AI-written alerts disabled (static alert text) — set DEEPSEEK_API_TOKEN to enable")
 
     last_known: dict[str, str] = {}
     down_since: dict[str, float] = {}  # label -> loop_start when it went "down"
