@@ -117,16 +117,16 @@ responder"), y desde ahí solo avisa cuando cambia:
 
 ## Avisos con IA (opcional)
 
-Con `CLAUDE_API_TOKEN` en el `.env`, los avisos de eventos (se fue/volvió la
+Con `DEEPSEEK_API_TOKEN` en el `.env`, los avisos de eventos (se fue/volvió la
 luz, WAN caída/recuperada, router sin contacto) los redacta Claude en tono
 venezolano, usando datos reales del evento: duración de la caída, cuánto
 tiempo hubo luz antes, cuántos cortes van hoy y la hora local. Debajo del
 texto sale la línea factual de siempre (`AI_KEEP_FACTUAL_LINE=false` la quita).
 
 Este servicio no tiene API key de Anthropic propia: le pide el texto al
-servicio `claude-api` de **starr-server**, que es el que sale hacia Claude por
-el proxy `warp`. `CLAUDE_API_TOKEN` tiene que ser el mismo valor que en el
-`.env` de starr-server, y `CLAUDE_API_URL` (default
+servicio `deepseek-api` de **starr-server** (DeepSeek; antes claude-api), que sale hacia el LLM por
+el proxy `warp`. `DEEPSEEK_API_TOKEN` tiene que ser el mismo valor que en el
+`.env` de starr-server, y `DEEPSEEK_API_URL` (default
 `http://host.docker.internal:8787`) es dónde lo encuentra.
 
 - Si no hay token, `AI_MESSAGES_ENABLED=false`, `claude-api` no responde o
@@ -141,7 +141,7 @@ el proxy `warp`. `CLAUDE_API_TOKEN` tiene que ser el mismo valor que en el
   estático.
 - `/estado`, las respuestas a comandos y los mensajes de inicio siguen
   estáticos. El sonido/silencio de cada aviso no cambia.
-- `AI_MODEL` (default `claude-opus-5-5`) y `AI_EFFORT` (default `low`) se
+- `AI_MODEL` (vacío por defecto: usa el modelo del gateway; NO pongas un modelo claude-*) y `AI_EFFORT` (default `low`) se
   pueden cambiar; la zona horaria sale de `TZ` (default `America/Caracas`).
 
 ## Notas
