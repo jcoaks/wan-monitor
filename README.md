@@ -1,6 +1,6 @@
 # wan-monitor
 
-Monitorea el estado real de las 3 WAN del TP-Link Omada ER605 (consultando
+Monitorea el estado real de las 2 WAN activas (WAN3 se ignora, ver `WAN_IGNORED`) del TP-Link Omada ER605 (consultando
 directamente su API interna, no haciendo ping desde afuera) y avisa por
 Telegram cuando una se cae o vuelve. También puede avisar cuando se va y
 vuelve la luz de la casa, usando un dispositivo sin batería (la nevera)
@@ -44,8 +44,8 @@ puerto 443 da 404) — por eso `ROUTER_SCHEME=http` por defecto en `.env.example
 El password sigue viajando cifrado con RSA dentro del payload aunque el
 transporte sea HTTP, y de todas formas es tráfico solo dentro de la LAN.
 
-Cada `POLL_INTERVAL_SECONDS` segundos consulta el estado de WAN1, WAN/LAN2 y
-WAN/LAN3, y manda un mensaje a Telegram solo cuando **cambia** el estado de
+Cada `POLL_INTERVAL_SECONDS` segundos consulta el estado de WAN1 y WAN/LAN2
+(WAN/LAN3 se ignora), y manda un mensaje a Telegram solo cuando **cambia** el estado de
 alguna (no en cada poll). También avisa si deja de poder contactar al router.
 
 ## Setup
@@ -72,7 +72,7 @@ alguna (no en cada poll). También avisa si deja de poder contactar al router.
    docker compose logs -f
    ```
 
-Al iniciar manda un mensaje con el estado actual de las 3 WAN, y desde ahí
+Al iniciar manda un mensaje con el estado actual de las 2 WAN, y desde ahí
 solo avisa ante cambios.
 
 Los avisos de WAN y del router llegan **en silencio** (sin sonido ni

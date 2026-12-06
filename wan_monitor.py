@@ -102,8 +102,10 @@ POLL_INTERVAL_SECONDS = int(os.environ.get("POLL_INTERVAL_SECONDS", "20"))
 WAN_LABELS: dict[str, str] = {
     "WAN1":     "WAN1 NETUNO",
     "WAN/LAN2": "WAN2 CANTV",
-    "WAN/LAN3": "WAN3 TECSOCA",
 }
+# Ports the router still reports but nobody cares about: no status, no alerts.
+# WAN/LAN3 was Tecsoca, cancelled in December 2026.
+WAN_IGNORED = {"WAN/LAN3"}
 # how many consecutive failed HTTP polls (router unreachable / API broken)
 # before we tell Telegram we can't even reach the router anymore
 UNREACHABLE_ALERT_AFTER = int(os.environ.get("UNREACHABLE_ALERT_AFTER", "3"))
@@ -917,7 +919,10 @@ def main() -> None:
         elif router_check_due:
             last_router_check = loop_start
             try:
-                interfaces = client.get_wan_status()
+                interfaces = [
+                    i for i in client.get_wan_status()
+                    if (i.get("t_label") or i.get("interface")) not in WAN_IGNORED
+                ]
                 consecutive_failures = 0
                 last_wan_ok_at = loop_start
 
@@ -979,7 +984,7 @@ def main() -> None:
                         "cambios": ai_changes,
                         "conexiones_activas_ahora": others_up,
                         "conexiones_caidas_ahora": others_down,
-                        "nota": "son 3 salidas de internet de la casa (proveedores distintos); que una caiga no significa que se quedaron sin internet si otras siguen activas",
+                        "nota": "son 2 salidas de internet de la casa (proveedores distintos); que una caiga no significa que se quedaron sin internet si otras siguen activas",
                     }
                     send_alert("cambio_wan", facts, "\n".join(lines), silent=True)
                     for label, previous, state in changes:
