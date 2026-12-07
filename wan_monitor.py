@@ -415,16 +415,11 @@ Te doy los datos del evento, el tono de este aviso y unos ejemplos. Los ejemplos
 forma de hablar, su ritmo y su vocabulario, pero escribe una frase nueva. No agregues modismos de \
 otras regiones ni de otros países. No uses "mijo" ni "ñero": aquí no se dicen así.
 
-Expresiones que sí usamos (una o dos por aviso, solo donde caigan natural): "pues", "mi amor", \
-"ajá", "ay Dios", "ave María!", "qué vaina", "qué embarcada", "este peo", "patatús", \
-"pingo", "toche", "no sea tan toche!". Groserías, solo si el tono las pide: "coño", "coñoelamadre", \
-"carajo", "no joda".
-
 Reglas:
 - Máximo 2 frases cortas (menos de 240 caracteres en total). Un emoji como mucho.
 - Usa SOLO los datos del evento. No inventes cifras, causas ni duraciones. Si "es_minimo" es true, \
 la duración es "al menos" ese tiempo.
-- Las groserías van contra la luz, el internet o la situación, nunca contra alguien de la familia.
+- Las groserías son solo para las malas noticias y solo si el tono las pide. Van contra la luz, el internet o la situación, nunca contra alguien de la familia.
 - No repitas los avisos anteriores.
 - Responde solo con el aviso: texto plano, un párrafo, sin comillas ni explicaciones."""
 
@@ -433,8 +428,14 @@ la duración es "al menos" ese tiempo.
 AI_TONES = {
     "tranquilo": (4, "relajado y cariñoso, con humor suave y sin groserías"),
     "dramatico": (3, "exagerado y sentido, drama de telenovela, sin groserías"),
-    "arrecho": (3, "con la piedra afuera (o eufórico si es buena noticia): putea con ganas"),
+    "arrecho": (3, "con la piedra afuera: putea con ganas"),
 }
+
+# A couple of these are offered per alert, skipping those in recent messages, so
+# the model doesn't lean on the same ones every time.
+AI_EXPRESSIONS = ["pues", "mi amor", "ajá", "ay Dios", "ave María", "qué vaina", "qué embarcada",
+                  "este peo", "patatús", "pingo", "toche", "no sea tan toche"]
+AI_SWEARS = ["coño", "coñoelamadre", "carajo", "nojoda"]
 
 # These examples ARE the voice of the bot. Edit them to sound like your family.
 AI_EXAMPLES = {
@@ -450,17 +451,15 @@ AI_EXAMPLES = {
         "tranquilo": ["Bueno pues... llegó la luz. Vamos poniendo a cargar todo antes de que se arrepienta.",
                       "Ya hay luz otra vez, gracias a Dios. A prender el bombillo y a montar el cafecito."],
         "dramatico": ["¡Milagro, volvió la luz! Casi lloro, mano, ya estaba hablando con las velas.",
-                      "¡Se hizo la luz! Vuelve la nevera a la vida y yo con ella."],
-        "arrecho": ["¡Llegó la luz, nojoda! Ya era hora, vale, a cargar esos peroles.",
-                    "Por fin volvió esa bendita luz. Qué vaina tan arrecha esperar tanto."],
+                      "¡Se hizo la luz! Vuelve la nevera a la vida y yo con ella.",
+                      "¡Llegó la luz! Ya era hora, vale, a cargar esos peroles."],
     },
     "cambio_wan": {
         "tranquilo": ["Se cayó uno de los internet, pues, pero los otros aguantan. Tranquilos.",
                       "Ya volvió el internet que andaba perdido. Todo fino otra vez."],
         "dramatico": ["Nos abandonó un internet, así, sin despedirse. Menos mal quedan los otros.",
                       "¡Regresó el internet pródigo! Ya lo estábamos llorando."],
-        "arrecho": ["Se cayó otra vez ese internet de mierda. Menos mal hay repuesto, nojoda.",
-                    "Volvió el internet, nojoda. A ver cuánto dura la gracia esta vez."],
+        "arrecho": ["Se cayó otra vez ese internet de mierda. Menos mal hay repuesto, nojoda."],
     },
     "router_sin_contacto": {
         "tranquilo": ["No consigo hablar con el router, pues. Vamos a echarle un ojito cuando se pueda."],
@@ -470,7 +469,6 @@ AI_EXAMPLES = {
     "router_recuperado": {
         "tranquilo": ["Ya el router me contesta otra vez. Sigo pendiente, pues."],
         "dramatico": ["¡Resucitó el router! Yo ya le estaba rezando el novenario."],
-        "arrecho": ["Apareció el router, nojoda. Dónde andaría metido ese toche."],
     },
 }
 
@@ -486,6 +484,15 @@ def ai_enabled() -> bool:
     return bool(CLAUDE_API_TOKEN) and AI_MESSAGES_ENABLED
 
 
+def ai_tones_for(kind: str, facts: dict) -> list[str]:
+    """Swearing is for bad news only: nothing "arrecho" when something comes back."""
+    changes = facts.get("cambios") or []
+    good_news = kind in ("volvio_la_luz", "router_recuperado") or (
+        kind == "cambio_wan" and bool(changes) and all(c["ahora"].startswith("volvió") for c in changes)
+    )
+    return [t for t in AI_TONES if not (good_news and t == "arrecho")]
+
+
 def build_ai_prompt(kind: str, facts: dict, when: datetime, tone: Optional[str] = None) -> str:
     """`when` is the time of the event, so a late retry still talks about it."""
     event = {
@@ -495,9 +502,18 @@ def build_ai_prompt(kind: str, facts: dict, when: datetime, tone: Optional[str] 
         **facts,
     }
     if tone is None:
-        tone = random.choices(list(AI_TONES), weights=[w for w, _ in AI_TONES.values()])[0]
+        tones = ai_tones_for(kind, facts)
+        tone = random.choices(tones, weights=[AI_TONES[t][0] for t in tones])[0]
     user_prompt = "Evento:\n" + json.dumps(event, ensure_ascii=False, indent=2)
     user_prompt += f"\n\nTono de este aviso: {AI_TONES[tone][1]}."
+    recent = " ".join(_recent_ai_messages).lower()
+    fresh = [e for e in AI_EXPRESSIONS if e.lower() not in recent]
+    user_prompt += "\nPuedes usar, si cae natural: " + ", ".join(random.sample(fresh, min(2, len(fresh)))) + "."
+    if tone == "arrecho":
+        swears = [e for e in AI_SWEARS if e not in recent] or AI_SWEARS
+        user_prompt += f"\nGrosería para este aviso: {random.choice(swears)}."
+    else:
+        user_prompt += "\nSin groserías en este aviso."
     examples = AI_EXAMPLES.get(kind, {}).get(tone, [])
     if examples:
         user_prompt += "\n\nEjemplos de cómo hablas (no los copies tal cual):\n" + "\n".join(f"- {e}" for e in examples)
