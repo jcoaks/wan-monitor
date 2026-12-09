@@ -436,6 +436,10 @@ AI_TONES = {
 AI_EXPRESSIONS = ["pues", "mi amor", "ajá", "ay Dios", "ave María", "qué vaina", "qué embarcada",
                   "este peo", "patatús", "pingo", "toche", "no sea tan toche"]
 AI_SWEARS = ["coño", "coñoelamadre", "carajo", "nojoda"]
+# Complaint-flavored expressions: out of place when the news is good.
+AI_BAD_NEWS_EXPRESSIONS = {"qué vaina", "qué embarcada", "este peo", "patatús", "pingo", "toche", "no sea tan toche"}
+AI_POWER_BACK_CLOSER = ('Cierra con un toque cómico tipo "a cargar toda esa mierda con calma" '
+                        '(la única grosería permitida en una buena noticia).')
 
 # These examples ARE the voice of the bot. Edit them to sound like your family.
 AI_EXAMPLES = {
@@ -448,9 +452,12 @@ AI_EXAMPLES = {
                     "Coño de la madre, otra vez sin luz. Esa gente de Corpoelec sí es bien arrecha, ¡no me crea tan toche!"],
     },
     "volvio_la_luz": {
-        "tranquilo": ["Bueno pues... llegó la luz. Vamos poniendo a cargar todo antes de que se arrepienta.",
+        "tranquilo": ["Bueno, familia, volvió la luz a las 11:08 tras 4h 2m; fue el único corte de hoy, así que a cargar toda esa mierda con calma 😊",
+                      "Ajá, volvió la luz. Vamos poniendo a cargar todo antes de que se arrepienta, con calma.",
                       "Ya hay luz otra vez, gracias a Dios. A prender el bombillo y a montar el cafecito."],
-        "dramatico": ["¡Milagro, volvió la luz! Casi lloro, mano, ya estaba hablando con las velas.",
+        "dramatico": ["¡Ay, volvió la luz a las 2:30! Casi lloro de la emoción, ya estaba rezando con la vela en la mano.",
+                      "¡Ajá! Volvió la luz... Tres horas y pico a oscuras, a cargar toda esa mierda con calma.",
+                      "¡Milagro, volvió la luz! Casi lloro, mano, ya estaba hablando con las velas.",
                       "¡Se hizo la luz! Vuelve la nevera a la vida y yo con ella.",
                       "¡Llegó la luz! Ya era hora, vale, a cargar esos peroles."],
     },
@@ -507,12 +514,16 @@ def build_ai_prompt(kind: str, facts: dict, when: datetime, tone: Optional[str] 
     user_prompt = "Evento:\n" + json.dumps(event, ensure_ascii=False, indent=2)
     user_prompt += f"\n\nTono de este aviso: {AI_TONES[tone][1]}."
     recent = " ".join(_recent_ai_messages).lower()
-    fresh = [e for e in AI_EXPRESSIONS if e.lower() not in recent]
+    good_news = tone != "arrecho" and "arrecho" not in ai_tones_for(kind, facts)
+    pool = [e for e in AI_EXPRESSIONS if not (good_news and e in AI_BAD_NEWS_EXPRESSIONS)]
+    fresh = [e for e in pool if e.lower() not in recent] or pool
     user_prompt += "\nPuedes usar, si cae natural: " + ", ".join(random.sample(fresh, min(2, len(fresh)))) + "."
+    if kind == "volvio_la_luz":
+        user_prompt += "\n" + AI_POWER_BACK_CLOSER
     if tone == "arrecho":
         swears = [e for e in AI_SWEARS if e not in recent] or AI_SWEARS
         user_prompt += f"\nGrosería para este aviso: {random.choice(swears)}."
-    else:
+    elif kind != "volvio_la_luz":
         user_prompt += "\nSin groserías en este aviso."
     examples = AI_EXAMPLES.get(kind, {}).get(tone, [])
     if examples:
